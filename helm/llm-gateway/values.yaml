@@ -1,0 +1,200 @@
+# Default values for llm-gateway.
+# This is a YAML-formatted file.
+
+# -- Number of gateway replicas (ignored when autoscaling is enabled).
+replicaCount: 2
+
+image:
+  # -- Container registry / repository for the gateway image (placeholder).
+  repository: ghcr.io/acme/llm-gateway
+  # -- Image pull policy.
+  pullPolicy: IfNotPresent
+  # -- Image tag; overrides the chart appVersion when set.
+  tag: ""
+
+# -- Optional image pull secrets (Kubernetes Secret refs, never inline creds).
+imagePullSecrets: []
+
+# -- Override the chart name.
+nameOverride: ""
+# -- Override the fully qualified app name.
+fullnameOverride: ""
+
+serviceAccount:
+  # -- Create a dedicated ServiceAccount.
+  create: true
+  # -- Extra annotations for the ServiceAccount (e.g. IRSA / Workload Identity).
+  annotations: {}
+  # -- ServiceAccount name; generated when empty.
+  name: ""
+
+# -- Extra pod annotations (merged with the config checksum annotation).
+podAnnotations: {}
+
+# -- Pod-level security context (runs as non-root).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container-level security context (locked down by default).
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop:
+      - ALL
+
+service:
+  # -- Kubernetes Service type.
+  type: ClusterIP
+  # -- Service port exposing the gateway API.
+  port: 4000
+  # -- Container port the gateway listens on.
+  targetPort: 4000
+
+# -- Port that exposes Prometheus metrics (/metrics).
+metrics:
+  port: 4000
+  path: /metrics
+
+ingress:
+  # -- Enable an Ingress for external access.
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: llm-gateway.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: llm-gateway-tls
+      hosts:
+        - llm-gateway.example.com
+
+# -- Resource requests and limits for the gateway container.
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+autoscaling:
+  # -- Enable a HorizontalPodAutoscaler.
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+serviceMonitor:
+  # -- Create a Prometheus Operator ServiceMonitor.
+  enabled: true
+  interval: 30s
+  scrapeTimeout: 10s
+  # -- Extra labels so the Prometheus Operator selects this monitor.
+  additionalLabels:
+    release: kube-prometheus-stack
+
+# -- Liveness/readiness probe configuration.
+probes:
+  liveness:
+    path: /health/liveliness
+    initialDelaySeconds: 15
+    periodSeconds: 20
+  readiness:
+    path: /health/readiness
+    initialDelaySeconds: 10
+    periodSeconds: 10
+
+# -- Node scheduling controls.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Redis is used for response caching and rate-limit counters.
+redis:
+  # -- Address of an external/subchart Redis instance (host:port).
+  address: "redis-master.llm-gateway.svc.cluster.local:6379"
+  # -- Kubernetes Secret + key holding the Redis password (never inline).
+  passwordSecret:
+    name: llm-gateway-redis
+    key: redis-password
+
+# providerKeys maps provider env var names to Kubernetes Secret references.
+# The gateway config references these env vars as os.environ/<VAR> — keys are
+# NEVER stored in this file. Create the Secret out-of-band (SealedSecrets, ESO).
+providerKeys:
+  secretName: llm-gateway-provider-keys
+  # -- Each entry injects an env var sourced from a Secret key.
+  env:
+    - name: OPENAI_API_KEY
+      key: openai-api-key
+    - name: ANTHROPIC_API_KEY
+      key: anthropic-api-key
+    - name: VLLM_API_KEY
+      key: vllm-api-key
+
+# gatewayConfig is rendered verbatim into the mounted ConfigMap (LiteLLM-style).
+# The Deployment checksums this block directly to trigger rollouts on change.
+gatewayConfig:
+  model_list:
+    - model_name: gpt-4o
+      litellm_params:
+        model: openai/gpt-4o
+        api_key: os.environ/OPENAI_API_KEY
+    - model_name: claude-sonnet
+      litellm_params:
+        model: anthropic/claude-3-5-sonnet
+        api_key: os.environ/ANTHROPIC_API_KEY
+    - model_name: internal-vllm
+      litellm_params:
+        model: openai/llama-3.1-8b-instruct
+        api_base: http://vllm.example.com/v1
+        api_key: os.environ/VLLM_API_KEY
+
+  # Fallback chains: if the primary model errors, retry the next one.
+  router_settings:
+    routing_strategy: usage-based-routing-v2
+    num_retries: 2
+    timeout: 30
+    fallbacks:
+      - gpt-4o: ["claude-sonnet", "internal-vllm"]
+      - claude-sonnet: ["gpt-4o"]
+
+  # Response caching backed by Redis to cut cost on repeated prompts.
+  litellm_settings:
+    cache: true
+    cache_params:
+      type: redis
+      ttl: 3600
+    drop_params: true
+    request_timeout: 60
+
+  general_settings:
+    master_key: os.environ/LITELLM_MASTER_KEY
+    database_url: os.environ/DATABASE_URL
+    # Per-team monthly budgets (USD) enforced by the gateway.
+    default_team_settings:
+      - team_alias: platform
+        max_budget: 500
+        budget_duration: 30d
+        tpm_limit: 200000
+        rpm_limit: 2000
+      - team_alias: data-science
+        max_budget: 1500
+        budget_duration: 30d
+        tpm_limit: 500000
+        rpm_limit: 5000
+      - team_alias: support-bot
+        max_budget: 300
+        budget_duration: 30d
+        tpm_limit: 100000
+        rpm_limit: 1000

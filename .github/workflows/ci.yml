@@ -1,0 +1,79 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CHART: helm/llm-gateway
+
+jobs:
+  helm:
+    name: helm lint & template
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.14.4
+
+      - name: Helm lint
+        run: helm lint "$CHART"
+
+      - name: Helm template (defaults)
+        run: helm template llm-gateway "$CHART" > /dev/null
+
+      - name: Helm template (ingress enabled)
+        run: helm template llm-gateway "$CHART" --set ingress.enabled=true > /dev/null
+
+      - name: Helm template (autoscaling disabled)
+        run: helm template llm-gateway "$CHART" --set autoscaling.enabled=false > /dev/null
+
+  kubeconform:
+    name: kubeconform validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: v3.14.4
+
+      - name: Install kubeconform
+        run: |
+          VERSION=v0.6.7
+          curl -sSLo kubeconform.tar.gz \
+            "https://github.com/yannh/kubeconform/releases/download/${VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf kubeconform.tar.gz kubeconform
+          sudo install -m 0755 kubeconform /usr/local/bin/kubeconform
+          kubeconform -v
+
+      - name: Validate rendered manifests
+        run: |
+          helm template llm-gateway "$CHART" \
+            | kubeconform -strict -summary -ignore-missing-schemas \
+                -schema-location default
+
+  yamllint:
+    name: yamllint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install yamllint
+        run: pip install yamllint
+
+      - name: Lint YAML
+        run: |
+          yamllint -d "{extends: relaxed, rules: {line-length: disable, document-start: disable}}" \
+            argocd observability config .github

@@ -1,0 +1,20 @@
+apiVersion: v2
+name: llm-gateway
+description: Centralized LLM Gateway on Kubernetes with routing, rate-limiting, caching, and per-team token/cost tracking (LLMOps/FinOps).
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+keywords:
+  - llm
+  - gateway
+  - llmops
+  - finops
+  - ai-infrastructure
+home: https://github.com/Muhammad-Imad/llm-gateway-finops
+sources:
+  - https://github.com/Muhammad-Imad/llm-gateway-finops
+maintainers:
+  - name: Muhammad Imad
+    url: https://github.com/Muhammad-Imad
+annotations:
+  category: AI

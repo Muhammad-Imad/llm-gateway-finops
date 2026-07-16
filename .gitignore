@@ -1,0 +1,29 @@
+# Helm
+*.tgz
+charts/
+helm/**/charts/
+requirements.lock
+Chart.lock
+
+# Secrets — never commit rendered secrets or key material
+*.pem
+*.key
+secrets.yaml
+*-secret.yaml
+.env
+.env.*
+
+# Rendered manifests / local output
+rendered/
+*.rendered.yaml
+dist/
+
+# Tooling
+kubeconform
+bin/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

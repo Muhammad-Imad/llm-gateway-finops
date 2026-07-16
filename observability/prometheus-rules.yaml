@@ -1,0 +1,64 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: llm-gateway-rules
+  labels:
+    app.kubernetes.io/name: llm-gateway
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: llm-gateway.finops
+      rules:
+        - alert: LLMTeamBudgetExceeded
+          expr: |
+            litellm_team_spend_usd / litellm_team_max_budget_usd > 0.9
+          for: 5m
+          labels:
+            severity: warning
+            domain: finops
+          annotations:
+            summary: "LLM team budget nearly exceeded"
+            description: >-
+              Team {{ $labels.team }} has consumed more than 90% of its monthly
+              LLM budget ({{ $value | humanizePercentage }} of allocation).
+        - alert: LLMTeamBudgetHardExceeded
+          expr: |
+            litellm_team_spend_usd / litellm_team_max_budget_usd >= 1
+          for: 1m
+          labels:
+            severity: critical
+            domain: finops
+          annotations:
+            summary: "LLM team budget exceeded"
+            description: >-
+              Team {{ $labels.team }} has exceeded its monthly LLM budget.
+              Requests may be rate-limited or blocked by the gateway.
+    - name: llm-gateway.reliability
+      rules:
+        - alert: LLMGatewayHighLatency
+          expr: |
+            histogram_quantile(0.95,
+              sum(rate(litellm_request_latency_seconds_bucket[5m])) by (le, model)
+            ) > 10
+          for: 10m
+          labels:
+            severity: warning
+            domain: reliability
+          annotations:
+            summary: "High LLM request latency"
+            description: >-
+              p95 latency for model {{ $labels.model }} is above 10s over the
+              last 10 minutes ({{ $value | humanizeDuration }}).
+        - alert: LLMGatewayHighErrorRate
+          expr: |
+            sum(rate(litellm_request_total{status="error"}[5m]))
+              / sum(rate(litellm_request_total[5m])) > 0.05
+          for: 10m
+          labels:
+            severity: critical
+            domain: reliability
+          annotations:
+            summary: "High LLM gateway error rate"
+            description: >-
+              More than 5% of gateway requests are failing over the last 10
+              minutes. Check provider health and fallback routing.

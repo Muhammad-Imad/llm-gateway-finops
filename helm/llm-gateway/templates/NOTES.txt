@@ -1,0 +1,28 @@
+llm-gateway has been deployed. 🎉
+
+Release name: {{ .Release.Name }}
+Namespace:    {{ .Release.Namespace }}
+
+1. Provider API keys are read from the Kubernetes Secret "{{ .Values.providerKeys.secretName }}".
+   Make sure it exists (SealedSecrets / External Secrets Operator recommended):
+
+     kubectl -n {{ .Release.Namespace }} create secret generic {{ .Values.providerKeys.secretName }} \
+       --from-literal=openai-api-key=REPLACE_ME \
+       --from-literal=anthropic-api-key=REPLACE_ME \
+       --from-literal=vllm-api-key=REPLACE_ME
+
+2. Reach the gateway API:
+{{- if .Values.ingress.enabled }}
+   External URL(s):
+   {{- range .Values.ingress.hosts }}
+     http{{ if $.Values.ingress.tls }}s{{ end }}://{{ .host }}
+   {{- end }}
+{{- else }}
+   Port-forward locally:
+
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "llm-gateway.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
+     curl http://127.0.0.1:{{ .Values.service.port }}{{ .Values.metrics.path }}
+{{- end }}
+
+3. Prometheus metrics are exposed at {{ .Values.metrics.path }}
+{{- if .Values.serviceMonitor.enabled }} and scraped via a ServiceMonitor.{{ else }} (enable serviceMonitor.enabled to scrape via the Prometheus Operator).{{ end }}

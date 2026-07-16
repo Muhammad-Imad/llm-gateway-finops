@@ -1,0 +1,45 @@
+# Per-team monthly LLM budgets (placeholders).
+# These mirror gatewayConfig.general_settings.default_team_settings in the Helm
+# values and are consumed by the FinOps dashboards / budget alerts. All figures
+# are illustrative — replace with your organisation's real allocations.
+
+currency: USD
+budget_period: monthly
+
+teams:
+  - name: platform
+    owner: platform-eng@example.com
+    monthly_budget: 500
+    hard_limit: true          # block requests once the budget is exhausted
+    tpm_limit: 200000         # tokens per minute
+    rpm_limit: 2000           # requests per minute
+    allowed_models:
+      - gpt-4o
+      - claude-sonnet
+      - internal-vllm
+
+  - name: data-science
+    owner: ds@example.com
+    monthly_budget: 1500
+    hard_limit: false         # soft limit: alert only, do not block
+    tpm_limit: 500000
+    rpm_limit: 5000
+    allowed_models:
+      - gpt-4o
+      - claude-sonnet
+      - internal-vllm
+
+  - name: support-bot
+    owner: support-platform@example.com
+    monthly_budget: 300
+    hard_limit: true
+    tpm_limit: 100000
+    rpm_limit: 1000
+    allowed_models:
+      - claude-sonnet
+      - internal-vllm         # prefer cheaper self-hosted model for high volume
+
+# Global guardrail applied on top of per-team limits.
+global:
+  monthly_budget: 3000
+  alert_thresholds: [0.5, 0.8, 0.9, 1.0]
